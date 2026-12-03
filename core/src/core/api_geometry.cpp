@@ -41,7 +41,7 @@ IPLVector3 CContext::calculateRelativeDirection(IPLVector3 sourcePosition,
     auto _listenerRight = Vector3f::unitVector(Vector3f::cross(_listenerAhead, _listenerUp));
 
     auto listenerToSource = _sourcePosition - _listenerPosition;
-    auto _relativeDirection = Vector3f::kYAxis;
+    auto _relativeDirection = -Vector3f::kZAxis;
 
     if (listenerToSource.length() > 1e-5f)
     {
