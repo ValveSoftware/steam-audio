@@ -228,6 +228,11 @@ void DirectSimulator::transmission(const IScene& scene,
         if (!hit.isValid())
             break;
 
+        // If this hit lies in the stretch the other ray has already traced, the other ray has already counted it (the
+        // far side of the last wall, seen from both ends), so the rays have met: stop before counting it twice.
+        if (hit.distance + minDistances[1 - currentRayIndex] >= maxDistance)
+            break;
+
         numHits++;
 
         // Accumulate the product of the transmission coefficients of all materials
