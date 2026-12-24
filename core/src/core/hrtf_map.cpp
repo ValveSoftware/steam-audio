@@ -69,11 +69,17 @@ HRTFMap::HRTFMap(int samplingRate, const uint8_t* hrtfData /* = nullptr */)
     loadNumHRIRs(readPointer);
     loadDirections(readPointer);
 
-    auto bytesToSkipAfter = loadNumSamplesForSamplingRate(readPointer, samplingRate);
+    auto dataSamplingRate = samplingRate;
+    auto bytesToSkipAfter = loadNumSamplesForSamplingRate(readPointer, dataSamplingRate);
     loadHRIRs(readPointer);
     readPointer += bytesToSkipAfter;
 
-    loadAmbisonicsHRIRs(readPointer, samplingRate);
+    loadAmbisonicsHRIRs(readPointer, dataSamplingRate);
+
+    if (dataSamplingRate != samplingRate)
+    {
+        resampleHRIRs(dataSamplingRate, samplingRate);
+    }
 }
 
 int HRTFMap::nearestHRIR(const Vector3f& direction) const
@@ -274,7 +280,7 @@ void HRTFMap::loadDirections(const byte_t*& readPointer)
 }
 
 int HRTFMap::loadNumSamplesForSamplingRate(const byte_t*& readPointer,
-                                            int samplingRate)
+                                            int& samplingRate)
 {
     // Read the number of sampling rates for which HRIR data is present.
     auto numSamplingRates = *reinterpret_cast<const int32_t*>(readPointer);
@@ -290,12 +296,20 @@ int HRTFMap::loadNumSamplesForSamplingRate(const byte_t*& readPointer,
         readPointer += 2 * sizeof(int32_t);
     }
 
-    // Check to see whether HRIRs exist for the sampling rate matching that of the audio pipeline.
+    if (numSamplingRates <= 0)
+        throw Exception(Status::Initialization);
+
+    // Check to see whether HRIRs exist for the sampling rate matching that of the audio pipeline. If not, use the
+    // highest sampling rate available, the HRIRs will be resampled after loading.
     auto samplingRateIterator = std::find(samplingRates.data(), samplingRates.data() + numSamplingRates,
                                           samplingRate);
     auto samplingRateIndex = static_cast<int>(std::distance(samplingRates.data(), samplingRateIterator));
     if (samplingRateIndex >= numSamplingRates)
-        throw Exception(Status::Initialization);
+    {
+        samplingRateIterator = std::max_element(samplingRates.data(), samplingRates.data() + numSamplingRates);
+        samplingRateIndex = static_cast<int>(std::distance(samplingRates.data(), samplingRateIterator));
+        samplingRate = *samplingRateIterator;
+    }
 
     // Use the appropriate HRIR length based on the sampling rate.
     mNumSamples = numSamplesForSamplingRate[samplingRateIndex];
@@ -331,6 +345,74 @@ void HRTFMap::loadHRIRs(const byte_t*& readPointer)
             readPointer += mNumSamples * sizeof(float);
         }
     }
+}
+
+void HRTFMap::resampleHRIRs(int fromSamplingRate, int toSamplingRate)
+{
+    // Number of zero crossings of the sinc function to use on either side.
+    const auto kNumZeroCrossings = 16;
+
+    auto step = static_cast<double>(fromSamplingRate) / static_cast<double>(toSamplingRate);
+    auto cutoff = std::min(1.0, 1.0 / step);
+    auto halfWidth = kNumZeroCrossings / cutoff;
+
+    auto numSamplesIn = mNumSamples;
+    auto numSamplesOut = std::max(1, static_cast<int>(ceil(numSamplesIn / step)));
+
+    // The filter only depends on the output sample, so calculate it once and use it for every HRIR. The scale by step
+    // keeps the gain of the HRTF the same, since convolution now sums over a different number of samples.
+    vector<int> firstSample(numSamplesOut);
+    vector<vector<float>> filters(numSamplesOut);
+    for (auto i = 0; i < numSamplesOut; ++i)
+    {
+        auto center = i * step;
+        auto first = std::max(0, static_cast<int>(ceil(center - halfWidth)));
+        auto last = std::min(numSamplesIn - 1, static_cast<int>(floor(center + halfWidth)));
+
+        firstSample[i] = first;
+        for (auto j = first; j <= last; ++j)
+        {
+            auto x = Math::kPiD * cutoff * (center - j);
+            auto sinc = (fabs(x) < 1e-9) ? 1.0 : sin(x) / x;
+            auto t = Math::kPiD * (center - j) / halfWidth;
+            auto window = 0.42 + 0.5 * cos(t) + 0.08 * cos(2.0 * t);
+            filters[i].push_back(static_cast<float>(step * cutoff * sinc * window));
+        }
+    }
+
+    auto resample = [&](Array<float, 3>& hrirs)
+    {
+        if (hrirs.totalSize() == 0)
+            return;
+
+        Array<float, 3> in(hrirs.size(0), hrirs.size(1), hrirs.size(2));
+        memcpy(in.flatData(), hrirs.flatData(), hrirs.totalSize() * sizeof(float));
+
+        hrirs.resize(in.size(0), in.size(1), static_cast<size_t>(numSamplesOut));
+        for (auto i = 0u; i < in.size(0); ++i)
+        {
+            for (auto j = 0u; j < in.size(1); ++j)
+            {
+                for (auto k = 0; k < numSamplesOut; ++k)
+                {
+                    const auto* samples = &in[i][j][firstSample[k]];
+
+                    auto sum = 0.0f;
+                    for (auto l = 0u; l < filters[k].size(); ++l)
+                    {
+                        sum += samples[l] * filters[k][l];
+                    }
+
+                    hrirs[i][j][k] = sum;
+                }
+            }
+        }
+    };
+
+    resample(mHRIR);
+    resample(mAmbisonicsHRIR);
+
+    mNumSamples = numSamplesOut;
 }
 
 void HRTFMap::loadAmbisonicsHRIRs(const byte_t*& readPointer, int samplingRate)
