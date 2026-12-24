@@ -95,7 +95,7 @@ class HRTFMap : public IHRTFMap
 {
 public:
     // HRTF data is stored in a global variable, linked in separately. If HRIR data for the given sampling rate is not
-    // found, an error is reported.
+    // found, HRIRs are resampled from the highest sampling rate available.
     HRTFMap(int samplingRate, const uint8_t* hrtfData = nullptr);
 
     virtual int numHRIRs() const override
@@ -159,9 +159,9 @@ private:
     void loadDirections(const byte_t*& readPointer);
 
     // Loads the number of samples for the given sampling rate from the data, then skips ahead to the HRIR data for
-    // the given sampling rate.
+    // the given sampling rate. If there is no data for it, samplingRate is set to the one that was picked instead.
     int loadNumSamplesForSamplingRate(const byte_t*& readPointer,
-                                       int samplingRate);
+                                       int& samplingRate);
 
     // Loads HRIRs for the given sampling rate.
     void loadHRIRs(const byte_t*& readPointer);
@@ -169,6 +169,9 @@ private:
     // Loads Ambisonics HRIRs for the given sampling rate. If compiled with IPL_GENERATE_AMBISONICS_HRIRS, this is
     // data is *not* loaded.
     void loadAmbisonicsHRIRs(const byte_t*& readPointer, int samplingRate);
+
+    // Resamples the loaded HRIRs and Ambisonics HRIRs to a different sampling rate.
+    void resampleHRIRs(int fromSamplingRate, int toSamplingRate);
 
     // Returns the index of the value in haystack that is closest to needle.
     static int nearestNeighbor(const float* haystack,
