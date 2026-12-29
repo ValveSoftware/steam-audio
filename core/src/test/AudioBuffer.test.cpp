@@ -94,6 +94,33 @@ TEST_CASE("Downmixing to mono works.", "[AudioBuffer]")
     REQUIRE(mono[0][1] == Approx(1.5));
 }
 
+TEST_CASE("In-place Ambisonics conversion matches conversion to a separate buffer.", "[AudioBuffer]")
+{
+    const AmbisonicsType formats[] = { AmbisonicsType::N3D, AmbisonicsType::SN3D, AmbisonicsType::FuMa };
+    auto numChannels = SphericalHarmonics::numCoeffsForOrder(3);
+    auto numSamples = 5;
+    AudioBuffer input(numChannels, numSamples);
+    AudioBuffer expected(numChannels, numSamples);
+    AudioBuffer alias(numChannels, numSamples, input.data());
+
+    for (auto from : formats)
+    {
+        for (auto to : formats)
+        {
+            for (auto i = 0; i < numChannels; ++i)
+                for (auto j = 0; j < numSamples; ++j)
+                    input[i][j] = static_cast<float>(i * numSamples + j + 1);
+
+            AudioBuffer::convertAmbisonics(from, to, input, expected);
+            AudioBuffer::convertAmbisonics(from, to, input, alias);
+
+            for (auto i = 0; i < numChannels; ++i)
+                for (auto j = 0; j < numSamples; ++j)
+                    REQUIRE(alias[i][j] == Approx(expected[i][j]));
+        }
+    }
+}
+
 TEST_CASE("Ambisonics to Ambisonics format conversion works.", "[AudioBuffer]")
 {
     auto order = 2;

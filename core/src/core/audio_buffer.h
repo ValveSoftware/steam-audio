@@ -126,7 +126,7 @@ public:
     static void downmix(const AudioBuffer& in,
                         AudioBuffer& out);
 
-    // Convert between Ambisonics formats. CANNOT be in-place.
+    // Convert between Ambisonics formats, optionally in-place.
     static void convertAmbisonics(AmbisonicsType inType,
                                   AmbisonicsType outType,
                                   const AudioBuffer& in,

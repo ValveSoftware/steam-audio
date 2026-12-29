@@ -16,6 +16,8 @@
 
 #include "audio_buffer.h"
 
+#include <algorithm>
+
 #include "array_math.h"
 
 namespace ipl {
@@ -129,8 +131,8 @@ void AudioBuffer::convertAmbisonics(AmbisonicsType inType,
     auto numChannels = in.numChannels();
     auto numSamples = in.numSamples();
 
-    const int fumaForACNIndex[] = { 0, 2, 3, 1, 8, 6, 4, 5, 7, 15, 13, 11, 9, 10, 12, 14 };
-    const int acnForFuMaIndex[] = { 0, 3, 1, 2, 6, 7, 5, 8, 4, 12, 13, 11, 14, 10, 15, 9 };
+    int fumaForACNIndex[] = { 0, 2, 3, 1, 8, 6, 4, 5, 7, 15, 13, 11, 9, 10, 12, 14 };
+    int acnForFuMaIndex[] = { 0, 3, 1, 2, 6, 7, 5, 8, 4, 12, 13, 11, 14, 10, 15, 9 };
 
     const float fumaForSN3DFactor[] = {
         1.0f / sqrtf(2.0f),
@@ -151,17 +153,13 @@ void AudioBuffer::convertAmbisonics(AmbisonicsType inType,
         sqrtf(8.0f / 5.0f)
     };
 
+    auto reorder = (inType == AmbisonicsType::FuMa) != (outType == AmbisonicsType::FuMa);
+    auto destination = (inType == AmbisonicsType::FuMa) ? acnForFuMaIndex : fumaForACNIndex;
+    auto reorderInPlace = reorder && std::equal(in.data(), in.data() + numChannels, out.data());
+
     for (auto inIndex = 0; inIndex < numChannels; ++inIndex)
     {
-        auto outIndex = inIndex;
-        if (inType != AmbisonicsType::FuMa && outType == AmbisonicsType::FuMa)
-        {
-            outIndex = fumaForACNIndex[inIndex];
-        }
-        else if (inType == AmbisonicsType::FuMa && outType != AmbisonicsType::FuMa)
-        {
-            outIndex = acnForFuMaIndex[inIndex];
-        }
+        auto outIndex = reorder ? destination[inIndex] : inIndex;
 
         auto acnInIndex = (inType != AmbisonicsType::FuMa) ? inIndex : acnForFuMaIndex[inIndex];
         auto l = static_cast<int>(floorf(sqrtf(static_cast<float>(acnInIndex))));
@@ -192,7 +190,22 @@ void AudioBuffer::convertAmbisonics(AmbisonicsType inType,
             factor = sqrtf(2.0f * l + 1) * (1.0f / fumaForSN3DFactor[inIndex]);
         }
 
-        ArrayMath::scale(numSamples, in[inIndex], factor, out[outIndex]);
+        // In-place, scale each channel before reordering to avoid overwriting unread input.
+        ArrayMath::scale(numSamples, in[inIndex], factor, out[reorderInPlace ? inIndex : outIndex]);
+    }
+
+    if (reorderInPlace)
+    {
+        for (auto i = 0; i < numChannels; ++i)
+        {
+            while (destination[i] != i)
+            {
+                // Move one channel to its final slot and track the displaced channel.
+                auto j = destination[i];
+                std::swap_ranges(out[i], out[i] + numSamples, out[j]);
+                std::swap(destination[i], destination[j]);
+            }
+        }
     }
 }
 
