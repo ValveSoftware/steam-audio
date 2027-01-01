@@ -196,6 +196,20 @@ void SOFAHRTFMap::interpolatedHRIRWeights(const Vector3f& direction,
         }
     }
 
+    // Handle the case where the query point has wrapped around in azimuth relative to the nearest neighbor. This has to
+    // be done before phi is used to choose between the +/- phi neighbors.
+    if (fabsf(phi - nearestPosition[0]) >= 180.0f)
+    {
+        if (phi > nearestPosition[0])
+        {
+            phi -= 360.0f;
+        }
+        else
+        {
+            phi += 360.0f;
+        }
+    }
+
     // Calculate the distances (along each axis) between the query point and the 6 neighbors of the nearest neighbor. For the +/- phi neighbors
     // we want the phi distance, etc.
     float neighborDistances[6];
@@ -353,19 +367,6 @@ void SOFAHRTFMap::interpolatedHRIRWeights(const Vector3f& direction,
         phiOther[i] = (indices[phiNeighbors[i]] < 0) ? phiSelf[i] : phiSelf[phiNeighbors[i]];
         thetaOther[i] = (indices[thetaNeighbors[i]] < 0) ? thetaSelf[i] : thetaSelf[thetaNeighbors[i]];
         rOther[i] = (indices[rNeighbors[i]] < 0) ? rSelf[i] : rSelf[rNeighbors[i]];
-    }
-
-    // Handle the case where the query point has wrapped around in azimuth relative to the nearest neighbor.
-    if (fabsf(phi - phiSelf[0]) >= 180.0f)
-    {
-        if (phi > phiSelf[0])
-        {
-            phi -= 360.0f;
-        }
-        else
-        {
-            phi += 360.0f;
-        }
     }
 
     // Calculate weights.
