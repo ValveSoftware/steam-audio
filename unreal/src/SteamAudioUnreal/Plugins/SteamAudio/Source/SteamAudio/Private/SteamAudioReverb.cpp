@@ -441,9 +441,9 @@ void FSteamAudioReverbPlugin::ProcessSourceAudio(const FAudioPluginSourceInputDa
 {
     if (!FSteamAudioModule::GetManager().IsSteamAudioEnabled())
     {
-        for (int32 i = 0; i < OutputData.AudioBuffer.Num(); ++i)
+        if (OutputData.AudioBuffer.Num() > 0)
         {
-            OutputData.AudioBuffer[i] = (*InputData.AudioBuffer)[i];
+            FMemory::Memzero(OutputData.AudioBuffer.GetData(), OutputData.AudioBuffer.Num() * sizeof(float));
         }
         return;
     }

@@ -18,6 +18,7 @@
 
 #include "SteamAudioModule.h"
 #include "Async/Async.h"
+#include "HAL/UnrealMemory.h"
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Helper Functions
@@ -51,6 +52,44 @@ IPLSpeakerLayout STEAMAUDIO_API GetSpeakerLayoutForNumChannels(int NumChannels);
 
 /** Returns the number of threads corresponding to the given CPU cores percentage. */
 int STEAMAUDIO_API GetNumThreadsForCPUCoresPercentage(float Percentage);
+
+/** Copies input audio to output audio when bypassing, upmixing mono input across output channels when needed. */
+inline void CopyBypassAudio(const float* InputData, int32 InputNumSamples, float* OutputData, int32 OutputNumSamples)
+{
+    if (!OutputData || OutputNumSamples <= 0)
+    {
+        return;
+    }
+
+    if (!InputData || InputNumSamples <= 0)
+    {
+        FMemory::Memzero(OutputData, OutputNumSamples * sizeof(float));
+        return;
+    }
+
+    if (InputNumSamples == OutputNumSamples)
+    {
+        FMemory::Memcpy(OutputData, InputData, OutputNumSamples * sizeof(float));
+        return;
+    }
+
+    const int32 OutChannels = FMath::Max(1, OutputNumSamples / InputNumSamples);
+    const int32 NumFrames = FMath::Min(InputNumSamples, OutputNumSamples / OutChannels);
+    for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+    {
+        const float Sample = InputData[Frame];
+        for (int32 Channel = 0; Channel < OutChannels; ++Channel)
+        {
+            OutputData[Frame * OutChannels + Channel] = Sample;
+        }
+    }
+
+    const int32 WrittenSamples = NumFrames * OutChannels;
+    if (WrittenSamples < OutputNumSamples)
+    {
+        FMemory::Memzero(OutputData + WrittenSamples, (OutputNumSamples - WrittenSamples) * sizeof(float));
+    }
+}
 
 /** Runs the given function on the game thread. */
 template <typename ReturnType>
