@@ -179,10 +179,9 @@ void FSteamAudioOcclusionPlugin::ProcessAudio(const FAudioPluginSourceInputData&
 {
     if (!FSteamAudioModule::GetManager().IsSteamAudioEnabled())
     {
-        for (int32 i = 0; i < OutputData.AudioBuffer.Num(); ++i)
-        {
-            OutputData.AudioBuffer[i] = (*InputData.AudioBuffer)[i];
-        }
+        const float* InBufferData = InputData.AudioBuffer ? InputData.AudioBuffer->GetData() : nullptr;
+        const int32 InNumSamples = InputData.AudioBuffer ? InputData.AudioBuffer->Num() : 0;
+        CopyBypassAudio(InBufferData, InNumSamples, OutputData.AudioBuffer.GetData(), OutputData.AudioBuffer.Num());
         return;
     }
 
